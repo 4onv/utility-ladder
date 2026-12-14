@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Utility Ladder · Thermal allocation worksheet</title>
+<meta name="description" content="Allocate shared heating and cooling utilities by capacity, terminal approach and price. Compare outages and export the calculations offline.">
+<style>
+*{box-sizing:border-box}
+:root{--ink:#142f40;--muted:#496173;--line:#cedbe2;--good:#057666;--warn:#a53c15;--pale:#f0f4f6}
+body{margin:0;background:var(--pale);color:var(--ink);font:15px/1.45 'Segoe UI',Arial,sans-serif;font-variant-numeric:tabular-nums}
+header{background:var(--ink);color:white}
+main,nav{width:min(1240px,94%);margin:auto}
+.row,nav,.actions,.brand{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+nav{min-height:72px;padding:12px 0}
+.brand{font-size:23px;font-weight:680;letter-spacing:-.6px}
+.actions{gap:8px;justify-content:start}
+button,.btn,input,textarea{font:inherit;color:inherit}
+button,.btn{cursor:pointer;border:1px solid #91a5b2;background:white;color:var(--ink);padding:8px 14px;text-decoration:none;border-radius:5px;font-weight:600;font-size:14px}
+nav button{color:white;border-color:#748997;background:transparent}
+.btn,.primary{background:#a1f1d8;border-color:#a1f1d8;color:#113b36}
+button:hover,.btn:hover{box-shadow:inset 0 0 0 2px #279889}
+:focus-visible{outline:3px solid #de8912;outline-offset:1px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(24px,3vw,36px);line-height:1.18;letter-spacing:-1.1px;font-weight:650;margin:6px 0}
+h2{font-size:19px;letter-spacing:-.35px}
+p,small{color:var(--muted)}
+small{display:block;font-size:13px;font-weight:400}
+#source{color:var(--good);font-weight:650}
+.summary{margin:26px 0 22px}
+.setting{background:white;border:1px solid var(--line);padding:12px 18px;border-radius:6px}
+.setting input{width:84px;border:1px solid #8ca4af;border-radius:4px;padding:4px 7px;font-weight:bold;margin:0 5px}
+section,details{background:white;border:1px solid var(--line);border-radius:7px;margin-bottom:16px;overflow:hidden}
+.pad{padding:16px 20px}
+.scroll{overflow:auto;max-height:72vh}
+thead th{position:sticky;top:0;z-index:2}
+thead tr>:first-child{z-index:3}
+#outages{display:grid;grid-template-columns:repeat(auto-fit,minmax(156px,1fr));gap:8px;margin-top:12px}
+#outages button{text-align:left;padding:10px;overflow-wrap:anywhere}
+#outages strong{display:block;font-size:16px;margin:4px 0}
+table{width:100%;border-collapse:separate;border-spacing:0;text-align:center;font-size:14px}
+th,td{padding:0;border-top:1px solid var(--line);border-right:1px solid var(--line);min-width:135px}
+th{padding:10px;background:#f7fafb;overflow-wrap:anywhere;max-width:220px}
+tr>:first-child{position:sticky;left:0;text-align:left;z-index:1;min-width:160px;padding-left:18px;background:#f7fafb}
+tr>:last-child{border-right:0;min-width:94px}
+th label{cursor:pointer}
+input[type=checkbox]{accent-color:var(--good);width:16px;height:16px;vertical-align:middle}
+meter{display:block;width:94%;margin:3px auto;height:10px;accent-color:var(--good)}
+.cell{width:100%;min-height:60px;border:0;border-radius:0;display:block;background:transparent;position:relative;font-size:16px;font-weight:600}
+.cell:focus-visible{outline-offset:-4px}
+.cell[aria-pressed=true]{box-shadow:inset 0 0 0 3px #163e57}
+.heat{background:#ffebdc;color:#893412}
+.cool{background:#dceeff;color:#174c83}
+.cell small{color:inherit;font-size:12px}
+.mute{background:#f5f7f8;color:#59707d;font-size:13px;font-weight:400}
+.warn,#error{color:var(--warn)}
+.neutral{font-weight:400}
+#inspector{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:20px}
+#detail{overflow-wrap:anywhere}
+#detail p{margin-top:7px}
+.diagram{display:grid;grid-template-columns:1fr 2fr 1fr;align-items:center;text-align:center;gap:5px;font-weight:600}
+.diagram>span{padding:4px 0;border-radius:3px}
+.arrow{font-size:19px;line-height:1.4}
+summary{cursor:pointer;font-weight:bold}
+details p{max-width:95ch;margin-top:12px}
+footer{margin:15px 0 30px;font-size:14px;color:var(--muted)}
+a{color:#075d72}
+dialog{width:min(740px,95%);color:var(--ink);border:none;border-radius:8px;padding:20px}
+dialog::backdrop{background:#142f4099}
+dialog p{margin:12px 0}
+textarea{width:100%;white-space:pre;overflow:auto;font:14px/1.5 Consolas,monospace;padding:10px}
+input[type=file]{max-width:100%;margin:0 0 10px}
+@media(max-width:740px){
+ .pad{padding:12px}.summary{margin:16px 0}.setting{width:100%}
+ #inspector{grid-template-columns:1fr}tr>:first-child{min-width:110px;max-width:114px;padding:7px}
+ th,td{min-width:117px}th{font-size:13px;padding:7px}
+ .actions{gap:5px}button,.btn{padding:8px 10px}
+ .diagram{font-size:13px}.diagram>span{overflow-wrap:anywhere}
+}
+@media print{
+ @page{size:landscape;margin:9mm}body,header{background:white;color:black}
+ nav,.summary{min-height:0;margin:6px 0;padding:0}main,nav{width:100%}
+ .actions,details,footer,.hint,svg{display:none}
+ .scroll{overflow:visible;max-height:none}thead th{position:static}#outages button{padding:2px;font-size:10px}#outages strong{font-size:10px}table{table-layout:fixed}th,td,tr>:first-child,tr>:last-child{min-width:0;position:static;overflow-wrap:anywhere}
+ th,.cell,.cell small,small,td{font-size:9px}.cell,th,tr>:first-child{padding:3px;min-height:0}
+ tr,#inspector{break-inside:avoid}section{overflow:visible}h1{font-size:19px}
+}
+</style></head>
+<body><header><nav>
+<div class="brand"><svg width="31" height="34" viewBox="0 0 31 34" aria-hidden="true"><path stroke="#a1f1d8" stroke-width="4" fill="none" d="M3 1v24h25M28 33V9H3m0 8h25"/></svg>Utility Ladder</div>
+<div class="actions"><button id="edit">Edit inputs</button><button id="print">Print</button><a class="btn" id="save" download="allocation.csv">Export CSV ↓</a></div></nav></header>
+<main>
+<div class="row summary">
+<div aria-live="polite"><div id="source"></div><h1 id="headline"></h1><p id="cost"></p></div>
+<div class="setting"><label>Minimum approach <input type="number" id="minimum" min="0.1" max="500" step="0.1" value="10"> K</label>
+<small>Required at both exchanger ends</small><small id="invalid" class="warn" role="alert"></small></div></div>
+<section><div class="pad row"><h2>Utility allocation</h2><p class="hint">Uncheck a supply to model an outage. Select a cell to inspect the match.</p></div>
+<div class="scroll" tabindex="0" role="region" aria-label="Allocation matrix, scroll for all utilities"><table id="matrix" aria-label="Duty allocations and temperature margins"></table></div>
+</section>
+<section id="inspector" class="pad"><div id="detail" aria-live="polite"></div><div id="diagram" class="diagram"></div></section>
+<section class="pad"><div class="row"><h2>Single supply outages</h2><button id="restore">Enable all</button></div>
+<p>Each case starts with every other utility online. Select a case to load it above.</p><div id="outages"></div></section>
+<details class="pad"><summary>How the allocation works and where it stops</summary>
+<p>Each duty can split into parallel branches with identical process endpoints. Each supply has fixed temperatures, a shared capacity and a price in USD per thermal MWh. Margin is the smaller countercurrent end difference minus the required approach. A negative margin removes that pairing.</p>
+<p>The solver first maximizes served kW, then minimizes the hourly cost of that supply. When demand is unmet, the cost covers only delivered heat and cooling. Equal-cost assignments can differ. Unmet demand has no priority or penalty.</p>
+<p>This is a steady-state screen. It assumes linear or constant temperature profiles against heat transferred. It omits exchanger area, internal pinches in nonlinear profiles, network topology, losses and process heat recovery. Confirm feasibility independently before design or operation.</p>
+</details>
+<footer class="row"><span>Utility Ladder 0.1.0 · Runs locally in your browser</span><a href="https://github.com/4onv/utility-ladder">Source, examples and methods</a></footer></main>
+<dialog id="editor" aria-labelledby="title"><div class="row"><h2 id="title">Edit duties and utilities</h2><button id="cancel">Cancel</button></div>
+<p>Paste a spreadsheet range or open a CSV. Use <b>heat</b> or <b>cool</b> for process duties. Use <b>hot</b> or <b>cold</b> for utilities, with supply and return temperatures, capacity and price. All temperatures are °C.</p>
+<input type="file" id="file" accept=".csv,.tsv,.txt" aria-label="Open data">
+<textarea id="raw" rows="12" aria-label="Duty and utility data" spellcheck="false"></textarea>
+<p id="error" role="alert"></p>
+<div class="row"><button id="demo">Load synthetic data</button><button class="primary" id="apply">Apply and enable all supplies</button></div></dialog>
+<script type="text/plain" id="example">kind,name,in_C,out_C,kW,USD_MWh
+heat,Feed preheat,35,85,450,
+heat,Evaporator,120,120,300,
+heat,Stripper,142,150,250,
+cool,Condenser,80,45,400,
+cool,Product trim,45,14,150,
+hot,Hot water,100,60,300,12
+hot,LP steam,135,135,500,25
+hot,HP steam,180,180,400,43
+cold,Tower water,25,35,500,5
+cold,Chilled water,4,10,220,34</script>
+<script id="engine">
+'use strict';
+const header='kind,name,in_C,out_C,kW,USD_MWh';
+function number(text,places,min,max,field){
+  if(!new RegExp('^-?\\d{1,8}(?:\\.\\d{1,'+places+'})?$').test(text))
+    throw Error(field+' needs a decimal with up to '+places+' decimal places.');
+  const value=Number(text);
+  if(value<min||value>max)throw Error(field+' must be between '+min+' and '+max+'.');
+  return Math.round(value*10**places);
+}
+function parse(text){
+  if(typeof text!=='string'||text.length>50000)throw Error('Use a CSV or TSV up to 50,000 characters.');
+  const lines=text.replace(/^\uFEFF/,'').replace(/\r?\n\s*$/,'').split(/\r?\n/);
+  const sep=lines[0].includes('\t')?'\t':',';
+  const parts=line=>line.split(sep).map(c=>c.trim());
+  if(parts(lines[0]).join(',')!==header)throw Error('Expected header '+header);
+  const duties=[],utilities=[],names=new Set();
+  for(let i=1;i<lines.length;i++){
+    const cols=parts(lines[i]),row='Row '+(i+1)+' · ';
+    const [kind,name,a,b,k,price]=cols;
+    const demand=kind==='heat'||kind==='cool';
+    if(!demand&&kind!=='hot'&&kind!=='cold')throw Error(row+'choose heat, cool, hot or cold.');
+    if(cols.length!==6&&!(demand&&cols.length===5))throw Error(row+'check the column count.');
+    if(!/^[A-Za-z][A-Za-z0-9_ .()-]{0,27}$/.test(name)||names.has(name.toLowerCase()))
+      throw Error(row+'use a unique name up to 28 characters starting with a letter.');
+    names.add(name.toLowerCase());
+    const input=number(a,1,-273.1,3000,row+'in_C'),output=number(b,1,-273.1,3000,row+'out_C');
+    if((kind==='heat'||kind==='cold')?input>output:input<output)
+      throw Error(row+'check temperature direction for '+kind+'.');
+    if(demand&&price)throw Error(row+'leave the duty price blank.');
+    const kw=number(k,1,0.1,1000000,row+'kW');
+    const cost=demand?0:number(price,2,0,100000,row+'USD_MWh');
+    (demand?duties:utilities).push({kind,name,input,output,kw,cost});
+  }
+  if(!duties.length||!utilities.length||duties.length>16||utilities.length>12)
+    throw Error('Enter 1–16 duties and 1–12 utilities.');
+  return {duties,utilities};
+}
+function screen(d,u,minimum,offline){
+  const heating=d.kind==='heat';
+  if(u.kind!==(heating?'hot':'cold'))return {reason:'wrong service'};
+  const hot=heating?u:d,cold=heating?d:u;
+  const a=hot.input-cold.output,b=hot.output-cold.input;
+  const slack=Math.min(a,b)-minimum;
+  return {a,b,slack,reason:offline?'offline':slack<0?'below minimum':'eligible'};
+}
+// Successive shortest augmenting paths. Only the source arcs have a
+// nonzero forward price. Start at each utility in ascending price order.
+// Reverse assignment arcs let an earlier duty move to another supply.
+function solve(data,approach,offline=new Set()){
+  const minimum=number(String(approach),1,0.1,500,'Minimum approach (K)');
+  const {duties,utilities}=data,U=utilities.length,D=duties.length;
+  const cells=duties.map(d=>utilities.map(u=>({...screen(d,u,minimum,offline.has(u.name)),flow:0})));
+  const used=utilities.map(()=>0),missing=duties.map(d=>d.kw);
+  const order=utilities.map((_,i)=>i).sort((a,b)=>utilities[a].cost-utilities[b].cost);
+  for(const start of order){
+    while(used[start]<utilities[start].kw){
+      const prev=Array(U+D).fill(-1),queue=[start];
+      prev[start]=start;
+      let end=-1;
+      for(let i=0;i<queue.length&&end<0;i++){
+        const v=queue[i];
+        if(v<U){
+          for(let j=0;j<D;j++){
+            if(prev[U+j]>=0||cells[j][v].reason!=='eligible')continue;
+            prev[U+j]=v;
+            if(missing[j]>0){end=U+j;break}
+            queue.push(U+j);
+          }
+        }else{
+          for(let j=0;j<U;j++){
+            if(prev[j]>=0||!cells[v-U][j].flow)continue;
+            prev[j]=v;
+            queue.push(j);
+          }
+        }
+      }
+      if(end<0)break;
+      let amount=Math.min(utilities[start].kw-used[start],missing[end-U]);
+      for(let v=end;v!==start;v=prev[v])
+        if(v<U)amount=Math.min(amount,cells[prev[v]-U][v].flow);
+      for(let v=end;v!==start;v=prev[v]){
+        if(v<U)cells[prev[v]-U][v].flow-=amount;
+        else cells[v-U][prev[v]].flow+=amount;
+      }
+      missing[end-U]-=amount;
+      used[start]+=amount;
+    }
+  }
+  const sum=values=>values.reduce((a,b)=>a+b,0);
+  // kW in tenths, USD/MWh in cents. Cost ticks are 10^-6 USD/h.
+  const cost=sum(used.map((flow,i)=>flow*utilities[i].cost));
+  return {duties,utilities,minimum,offline:new Set(offline),cells,used,missing,cost,
+    short:sum(missing),served:sum(used)};
+}
+function exportRows(r,source){
+  const rows=['source,min_K,duty,kind,in_C,out_C,demand_kW,unmet_kW,utility,service,supply_C,return_C,capacity_kW,online,USD_MWh,hot_in_gap_K,hot_out_gap_K,slack_K,status,allocated_kW,USD_h'];
+  r.duties.forEach((d,i)=>r.utilities.forEach((u,j)=>{
+    const c=r.cells[i][j],gap=x=>x===undefined?'':x/10;
+    rows.push([source,r.minimum/10,d.name,d.kind,d.input/10,d.output/10,d.kw/10,r.missing[i]/10,
+      u.name,u.kind,u.input/10,u.output/10,u.kw/10,Number(!r.offline.has(u.name)),u.cost/100,
+      gap(c.a),gap(c.b),gap(c.slack),c.reason,c.flow/10,(c.flow*u.cost/1e6).toFixed(6)].join(','));
+  }));
+  return rows.join('\r\n')+'\r\n';
+}
+</script>
+<script>
+const $=id=>document.getElementById(id);
+const example=$('example').textContent.trim();
+const fmt=v=>(v/10).toLocaleString('en-US',{maximumFractionDigits:1});
+const money=v=>'$'+(v/1e6).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:6});
+const signed=v=>(v>0?'+':'')+fmt(v);
+let raw=example,data=parse(raw),offline=new Set(),report,chosen=[0,0];
+function inspect(i,j){
+  chosen=[i,j];
+  const d=report.duties[i],u=report.utilities[j],c=report.cells[i][j];
+  document.querySelectorAll('.cell').forEach(b=>b.setAttribute('aria-pressed',String(b.id==='p'+i+'-'+j)));
+  const heating=d.kind==='heat',hot=heating?u:d,cold=heating?d:u;
+  $('detail').innerHTML='<h2>'+d.name+' / '+u.name+'</h2>';
+  $('diagram').replaceChildren();
+  if(c.reason==='wrong service'){
+    $('detail').innerHTML+='<p>This duty needs a '+(heating?'hot':'cold')+' utility.</p>';return;
+  }
+  const status=c.reason==='offline'?'Supply offline':c.slack<0?'Below minimum':c.flow?
+    fmt(c.flow)+' kW at '+money(c.flow*u.cost)+'/h':'Eligible, no allocation';
+  $('detail').innerHTML+='<p>'+status+'. Margin <b>'+signed(c.slack)+' K</b>.</p><p>Smaller end gap '+fmt(Math.min(c.a,c.b))+' K minus '+fmt(report.minimum)+' K required.</p>';
+  $('diagram').innerHTML='<span class="heat">'+fmt(hot.input)+' °C</span><span class="heat">Hot side →</span><span class="heat">'+fmt(hot.output)+' °C</span>'+
+    '<span>'+fmt(c.a)+' K</span><small>End gaps</small><span>'+fmt(c.b)+' K</span>'+
+    '<span class="cool">'+fmt(cold.output)+' °C</span><span class="cool">← Cold side</span><span class="cool">'+fmt(cold.input)+' °C</span>';
+}
+function render(){
+  const r=solve(data,$('minimum').value,offline);
+  report=r;
+  $('invalid').textContent='';
+  $('minimum').removeAttribute('aria-invalid');
+  const source=raw.trim().replaceAll('\r','')===example?'synthetic':'custom';
+  $('source').textContent=(source==='synthetic'?'Synthetic example':'Custom inputs')+(offline.size?' · '+offline.size+' offline':'');
+  $('headline').textContent=r.short?fmt(r.short)+' kW unmet':'All '+fmt(r.served)+' kW covered';
+  $('headline').classList.toggle('warn',!!r.short);
+  const base=offline.size?solve(data,r.minimum/10):r;
+  $('cost').textContent=money(r.cost)+'/h for '+fmt(r.served)+' kW served'+(offline.size?
+    ' · All supplies online at this approach would serve '+fmt(base.served)+' kW for '+money(base.cost)+'/h.':' at the minimum modeled cost.');
+  const heads=r.utilities.map((u,j)=>'<th scope="col"><label><input type="checkbox" id="u'+j+'" '+(offline.has(u.name)?'':'checked')+'>'+u.name+'</label>'+
+    '<small>'+fmt(u.input)+' → '+fmt(u.output)+' °C</small><small>$'+u.cost/100+'/MWh</small>'+
+    '<meter aria-label="Capacity used" value="'+r.used[j]+'" max="'+u.kw+'"></meter><small>'+fmt(r.used[j])+' / '+fmt(u.kw)+' kW</small></th>');
+  const rows=r.duties.map((d,i)=>{
+    const cells=r.cells[i].map((c,j)=>{
+      const label=c.flow?fmt(c.flow)+' kW':c.reason==='wrong service'?'—':c.reason==='eligible'?'Eligible':c.reason==='offline'?'Offline':'Too close';
+      const margin=c.slack===undefined?'':'<small>'+signed(c.slack)+' K margin</small>';
+      const style=c.flow?d.kind:c.reason==='below minimum'?'warn':c.reason==='eligible'?'neutral':'mute';
+      return '<td><button class="cell '+style+'" id="p'+i+'-'+j+'" aria-label="'+d.name+', '+r.utilities[j].name+', '+(c.flow?label:c.reason)+(c.slack===undefined?'':', margin '+signed(c.slack)+' K')+'">'+label+margin+'</button></td>';
+    });
+    return '<tr><th scope="row">'+d.name+'<small>'+fmt(d.input)+' → '+fmt(d.output)+' °C</small><small>'+fmt(d.kw)+' kW '+d.kind+'</small></th>'+
+      cells.join('')+'<td class="'+(r.missing[i]?'warn':'')+'">'+fmt(r.missing[i])+' kW</td></tr>';
+  });
+  $('matrix').innerHTML='<thead><tr><th scope="col">Process duty<small>Inlet → outlet</small></th>'+heads.join('')+'<th scope="col">Unmet</th></tr></thead><tbody>'+rows.join('')+'</tbody>';
+  r.utilities.forEach((u,j)=>{
+    $('u'+j).onchange=e=>{
+      if(e.target.checked)offline.delete(u.name);else offline.add(u.name);
+      render();$('u'+j).focus({preventScroll:true});
+    };
+    r.duties.forEach((_,i)=>$('p'+i+'-'+j).onclick=()=>inspect(i,j));
+  });
+  $('outages').innerHTML=r.utilities.map((u,j)=>{
+    const loss=solve(data,r.minimum/10,new Set([u.name]));
+    return '<button id="loss'+j+'">'+u.name+' off<strong class="'+(loss.short?'warn':'')+'">'+
+      (loss.short?fmt(loss.short)+' kW unmet':'Fully served')+'</strong><small>'+money(loss.cost)+'/h served cost</small></button>';
+  }).join('');
+  r.utilities.forEach((u,j)=>$('loss'+j).onclick=()=>{
+    offline=new Set([u.name]);render();$('headline').scrollIntoView({block:'center'});$('u'+j).focus();
+  });
+  inspect(...chosen);
+  const link=$('save');
+  if(link.href)URL.revokeObjectURL(link.href);
+  link.href=URL.createObjectURL(new Blob([exportRows(r,source)],{type:'text/csv'}));
+  link.removeAttribute('aria-disabled');
+  $('restore').disabled=false;
+  $('print').disabled=false;
+}
+$('minimum').oninput=()=>{
+  try{render()}
+  catch(e){
+    $('invalid').textContent=e.message+' Showing '+fmt(report.minimum)+' K.';
+    $('minimum').setAttribute('aria-invalid','true');
+    if($('save').href)URL.revokeObjectURL($('save').href);
+    $('save').removeAttribute('href');$('save').setAttribute('aria-disabled','true');
+    $('print').disabled=true;
+    document.querySelectorAll('#matrix input,#outages button,#restore').forEach(x=>x.disabled=true);
+  }
+};
+$('edit').onclick=()=>{$('raw').value=raw;$('error').textContent='';$('editor').showModal()};
+$('cancel').onclick=()=>$('editor').close();
+$('demo').onclick=()=>{$('raw').value=example;$('error').textContent=''};
+$('file').onchange=async()=>{
+  const f=$('file').files[0];
+  if(!f)return;
+  $('apply').disabled=true;
+  try{
+    if(f.size>50000)throw Error('Limit files to 50 KB.');
+    $('raw').value=await f.text();$('error').textContent='';
+  }catch(e){$('error').textContent=e.message}
+  finally{$('file').value='';$('apply').disabled=false}
+};
+$('apply').onclick=()=>{
+  try{
+    const values=parse($('raw').value);
+    data=values;raw=$('raw').value;offline.clear();chosen=[0,0];
+    $('minimum').value=report.minimum/10;render();$('editor').close();
+  }catch(e){$('error').textContent=e.message}
+};
+$('restore').onclick=()=>{offline.clear();render()};
+$('print').onclick=()=>window.print();
+render();
+</script></body></html>

@@ -1,0 +1,11 @@
+kind,name,in_C,out_C,kW,USD_MWh
+heat,Feed preheat,35,85,450,
+heat,Evaporator,120,120,300,
+heat,Stripper,142,150,250,
+cool,Condenser,80,45,400,
+cool,Product trim,45,14,150,
+hot,Hot water,100,60,300,12
+hot,LP steam,135,135,500,25
+hot,HP steam,180,180,400,43
+cold,Tower water,25,35,500,5
+cold,Chilled water,4,10,220,34
