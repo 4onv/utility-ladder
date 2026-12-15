@@ -16,9 +16,15 @@
 
 The example's all-online cost in USD/h is (300 × 12 + 450 × 25 + 250 × 43 + 400 × 5 + 150 × 34) / 1000 = **32.70**. Prices here are illustrative.
 
+## Save a scenario and reopen it offline
+
+Uncheck **LP steam**, set the minimum approach to **10.1 K**, and select **Product trim / Chilled water**. Choose **Save scenario**. Refresh or open another copy of the worksheet and choose **Open scenario** to load the JSON file. The example returns to 450 kW unmet and the selected cell shows a −0.1 K margin.
+
+The versioned file stores your input table, minimum approach, offline utility names and inspected pair. It includes names, prices and capacities. Treat it as sensitive if it contains private process data. The worksheet recomputes allocations on load. An invalid file leaves the current worksheet in place. Files are limited to 350 kB. Use **Export CSV** for the calculated report.
+
 ## Bring your own utility table
 
-Choose **Edit inputs** and paste a spreadsheet range or open a UTF-8 CSV/TSV. Applying inputs brings all utilities online. Refreshing resets the worksheet. Keep the original input file for reuse.
+Choose **Edit inputs** and paste a spreadsheet range or open a UTF-8 CSV/TSV. Applying inputs brings all utilities online. Refreshing resets the worksheet. Save your scenario first to preserve your changes.
 
 ```csv
 kind,name,in_C,out_C,kW,USD_MWh

@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 const read=f=>readFileSync(new URL(f,import.meta.url),'utf8').replaceAll('\r','').trim();
 const html=read('index.html'),example=read('synthetic.csv');
 const code=html.match(/<script id="engine">([\s\S]*?)<\/script>/)[1];
-const {parse,solve,exportRows,header}=Function(code+'\nreturn {parse,solve,exportRows,header}')();
+const {parse,solve,exportRows,header,encodeCase,decodeCase}=Function(code+'\nreturn {parse,solve,exportRows,header,encodeCase,decodeCase}')();
 const run=(min=10,...disabled)=>solve(parse(example),min,new Set(disabled));
 
 test('the offline example matches the downloadable file and hand totals',()=>{
@@ -96,4 +96,31 @@ test('300 seeded networks agree with exhaustive maximum coverage and minimum cos
       assert.equal(v,r.cells.reduce((s,row)=>s+row[j].flow,0));
     });
   }
+});
+
+test('saved scenarios reproduce the full allocation and selected pair from inputs',()=>{
+  const original=run(10.1,'Hot water','LP steam','Tower water');
+  const saved=encodeCase(example,original,[4,4]);
+  const restored=decodeCase(saved);
+  assert.equal(restored.raw,example);
+  assert.deepEqual(restored.chosen,[4,4]);
+  const result=solve(restored.data,restored.minimum,restored.offline);
+  assert.deepEqual(result,original);
+  assert.equal(exportRows(result,'synthetic'),exportRows(original,'synthetic'));
+});
+
+test('all offline, custom names, TSV and a zero price survive a round trip',()=>{
+  const text=(header+'\nheat,Load,20,60,1,\nhot,Free,85,85,2,0').replaceAll(',','\t');
+  const r=solve(parse(text),0.1,new Set(['Free']));
+  const next=decodeCase(encodeCase(text,r,[0,0]));
+  assert.deepEqual(solve(next.data,next.minimum,next.offline),r);
+});
+
+test('unknown versions, stale names, injected results and malformed inputs fail closed',()=>{
+  const good=JSON.parse(encodeCase(example,run(),[1,1]));
+  for(const change of [{format:'unknown'},{offline:['Unknown']},{offline:['LP steam','LP steam']},
+    {inspect:['Feed preheat','Missing']},{inspect:null},{minimumK:-1},{minimumK:'10'},
+    {minimumK:10.01},{inputs:'broken'},{inputs:example.replace('LP steam','<b>price</b>')},{cost:0}])
+    assert.throws(()=>decodeCase(JSON.stringify({...good,...change})));
+  for(const s of ['null','{}','x',' '.repeat(350001)])assert.throws(()=>decodeCase(s));
 });

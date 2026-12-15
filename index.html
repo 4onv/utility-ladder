@@ -33,6 +33,7 @@ section,details{background:white;border:1px solid var(--line);border-radius:7px;
 .scroll{overflow:auto;max-height:72vh}
 thead th{position:sticky;top:0;z-index:2}
 thead tr>:first-child{z-index:3}
+#feedback:not(:empty){margin-top:12px;font-weight:600}
 #outages{display:grid;grid-template-columns:repeat(auto-fit,minmax(156px,1fr));gap:8px;margin-top:12px}
 #outages button{text-align:left;padding:10px;overflow-wrap:anywhere}
 #outages strong{display:block;font-size:16px;margin:4px 0}
@@ -86,8 +87,10 @@ input[type=file]{max-width:100%;margin:0 0 10px}
 </style></head>
 <body><header><nav>
 <div class="brand"><svg width="31" height="34" viewBox="0 0 31 34" aria-hidden="true"><path stroke="#a1f1d8" stroke-width="4" fill="none" d="M3 1v24h25M28 33V9H3m0 8h25"/></svg>Utility Ladder</div>
-<div class="actions"><button id="edit">Edit inputs</button><button id="print">Print</button><a class="btn" id="save" download="allocation.csv">Export CSV ↓</a></div></nav></header>
+<div class="actions"><button id="edit">Edit inputs</button><button id="loadCase">Open scenario</button><input type="file" id="scenario" accept=".json,application/json" hidden>
+<button id="saveCase">Save scenario</button><button id="print">Print</button><a class="btn" id="save" download="allocation.csv">Export CSV ↓</a></div></nav></header>
 <main>
+<div role="status" id="feedback"></div>
 <div class="row summary">
 <div aria-live="polite"><div id="source"></div><h1 id="headline"></h1><p id="cost"></p></div>
 <div class="setting"><label>Minimum approach <input type="number" id="minimum" min="0.1" max="500" step="0.1" value="10"> K</label>
@@ -103,7 +106,7 @@ input[type=file]{max-width:100%;margin:0 0 10px}
 <p>The solver first maximizes served kW, then minimizes the hourly cost of that supply. When demand is unmet, the cost covers only delivered heat and cooling. Equal-cost assignments can differ. Unmet demand has no priority or penalty.</p>
 <p>This is a steady-state screen. It assumes linear or constant temperature profiles against heat transferred. It omits exchanger area, internal pinches in nonlinear profiles, network topology, losses and process heat recovery. Confirm feasibility independently before design or operation.</p>
 </details>
-<footer class="row"><span>Utility Ladder 0.1.0 · Runs locally in your browser</span><a href="https://github.com/4onv/utility-ladder">Source, examples and methods</a></footer></main>
+<footer class="row"><span>Utility Ladder 0.2.0 · Runs locally in your browser</span><a href="https://github.com/4onv/utility-ladder">Source, examples and methods</a></footer></main>
 <dialog id="editor" aria-labelledby="title"><div class="row"><h2 id="title">Edit duties and utilities</h2><button id="cancel">Cancel</button></div>
 <p>Paste a spreadsheet range or open a CSV. Use <b>heat</b> or <b>cool</b> for process duties. Use <b>hot</b> or <b>cold</b> for utilities, with supply and return temperatures, capacity and price. All temperatures are °C.</p>
 <input type="file" id="file" accept=".csv,.tsv,.txt" aria-label="Open data">
@@ -216,6 +219,33 @@ function solve(data,approach,offline=new Set()){
   return {duties,utilities,minimum,offline:new Set(offline),cells,used,missing,cost,
     short:sum(missing),served:sum(used)};
 }
+// Store inputs only. Recompute all outcomes after validating the whole file.
+function encodeCase(raw,report,chosen){
+  return JSON.stringify({
+    format:'utility-ladder/1',inputs:raw,minimumK:report.minimum/10,
+    offline:[...report.offline],inspect:[report.duties[chosen[0]].name,report.utilities[chosen[1]].name]
+  },null,2);
+}
+function decodeCase(text){
+  if(typeof text!=='string'||text.length>350000)throw Error('Use a scenario up to 350 KB.');
+  let saved;
+  try{saved=JSON.parse(text)}catch{throw Error('Choose a valid Utility Ladder JSON file.')}
+  if(saved?.format!=='utility-ladder/1'||Object.keys(saved).some(k=>
+      !['format','inputs','minimumK','offline','inspect'].includes(k)))
+    throw Error('Unsupported scenario format. Use a Utility Ladder version 1 file.');
+  const data=parse(saved.inputs);
+  if(typeof saved.minimumK!=='number')throw Error('Check the minimum approach.');
+  const minimum=number(String(saved.minimumK),1,0.1,500,'Minimum approach (K)')/10;
+  if(!Array.isArray(saved.offline)||saved.offline.length>data.utilities.length||
+      new Set(saved.offline).size!==saved.offline.length||
+      !saved.offline.every(name=>data.utilities.some(u=>u.name===name)))
+    throw Error('Offline supplies must be unique utility names in the input table.');
+  if(!Array.isArray(saved.inspect)||saved.inspect.length!==2)throw Error('Missing inspected pair.');
+  const chosen=[data.duties.findIndex(d=>d.name===saved.inspect[0]),
+    data.utilities.findIndex(u=>u.name===saved.inspect[1])];
+  if(chosen.includes(-1))throw Error('The selected pair is missing from the input table.');
+  return {raw:saved.inputs,data,minimum,offline:new Set(saved.offline),chosen};
+}
 function exportRows(r,source){
   const rows=['source,min_K,duty,kind,in_C,out_C,demand_kW,unmet_kW,utility,service,supply_C,return_C,capacity_kW,online,USD_MWh,hot_in_gap_K,hot_out_gap_K,slack_K,status,allocated_kW,USD_h'];
   r.duties.forEach((d,i)=>r.utilities.forEach((u,j)=>{
@@ -252,6 +282,7 @@ function inspect(i,j){
     '<span class="cool">'+fmt(cold.output)+' °C</span><span class="cool">← Cold side</span><span class="cool">'+fmt(cold.input)+' °C</span>';
 }
 function render(){
+  $('feedback').textContent='';
   const r=solve(data,$('minimum').value,offline);
   report=r;
   $('invalid').textContent='';
@@ -299,6 +330,7 @@ function render(){
   link.removeAttribute('aria-disabled');
   $('restore').disabled=false;
   $('print').disabled=false;
+  $('saveCase').disabled=false;
 }
 $('minimum').oninput=()=>{
   try{render()}
@@ -308,6 +340,7 @@ $('minimum').oninput=()=>{
     if($('save').href)URL.revokeObjectURL($('save').href);
     $('save').removeAttribute('href');$('save').setAttribute('aria-disabled','true');
     $('print').disabled=true;
+    $('saveCase').disabled=true;
     document.querySelectorAll('#matrix input,#outages button,#restore').forEach(x=>x.disabled=true);
   }
 };
@@ -332,6 +365,29 @@ $('apply').onclick=()=>{
   }catch(e){$('error').textContent=e.message}
 };
 $('restore').onclick=()=>{offline.clear();render()};
+$('saveCase').onclick=()=>{
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([encodeCase(raw,report,chosen)],{type:'application/json'}));
+  link.download='utility-ladder.json';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  $('feedback').textContent='Scenario download requested. The file contains your input table and prices.';
+};
+$('loadCase').onclick=()=>$('scenario').click();
+$('scenario').onchange=async()=>{
+  const file=$('scenario').files[0];
+  if(!file)return;
+  $('loadCase').disabled=true;
+  try{
+    if(file.size>350000)throw Error('Use a scenario up to 350 KB.');
+    const next=decodeCase(await file.text());
+    ({raw,data,offline,chosen}=next);
+    $('minimum').value=next.minimum;
+    render();
+    $('feedback').textContent='Scenario loaded. Results recalculated from saved inputs.';
+  }catch(e){$('feedback').textContent='Could not open scenario. '+e.message}
+  finally{$('scenario').value='';$('loadCase').disabled=false}
+};
 $('print').onclick=()=>window.print();
 render();
 </script></body></html>
