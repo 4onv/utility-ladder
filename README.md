@@ -4,7 +4,7 @@
 
 [Open the worksheet](https://4onv.github.io/utility-ladder/) · [Download one offline HTML file](https://github.com/4onv/utility-ladder/releases/latest/download/index.html) · [Synthetic input CSV](synthetic.csv)
 
-![Synthetic thermal utility allocation, with the feed preheater split across two utilities](preview.png)
+![Synthetic outage comparison showing how 450 kW of lost coverage is distributed across three duties](preview.png)
 
 ## Try an outage
 
@@ -15,6 +15,14 @@
 5. Compare the single outages below the matrix. Each starts with all other utilities online. Uncheck several columns for simultaneous outages. Export all pairings or print the current view.
 
 The example's all-online cost in USD/h is (300 × 12 + 450 × 25 + 250 × 43 + 400 × 5 + 150 × 34) / 1000 = **32.70**. Prices here are illustrative.
+
+## Compare two scenarios
+
+Open the first saved scenario or use the synthetic example. Choose **Pin current**, then open another scenario or change utility prices, outages or the minimum approach. The comparison follows the new calculation and the pinned result stays fixed. The pin lasts until you replace it, clear it or refresh the page.
+
+Try disabling LP steam and raising the minimum approach to 10.1 K. Compared with the all-online 10 K example, delivered duty drops by 450 kW. For an equal-coverage comparison, start again at 10 K with all supplies enabled. Pin the example and change HP steam from $43 to $45 per thermal MWh. Hourly cost rises by $0.50 for the same delivery.
+
+Duty names, services, temperatures and demands must match. Row order can change. **Export comparison** exports both cases by duty, with changes measured as current minus pinned. Cost changes appear only when every duty receives the same kW in both cases. This prevents a lower bill caused by unmet demand from appearing as savings. Use the same price basis in both cases. Saved JSON files still contain only the current scenario.
 
 ## Save a scenario and reopen it offline
 

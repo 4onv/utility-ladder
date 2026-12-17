@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 const read=f=>readFileSync(new URL(f,import.meta.url),'utf8').replaceAll('\r','').trim();
 const html=read('index.html'),example=read('synthetic.csv');
 const code=html.match(/<script id="engine">([\s\S]*?)<\/script>/)[1];
-const {parse,solve,exportRows,header,encodeCase,decodeCase}=Function(code+'\nreturn {parse,solve,exportRows,header,encodeCase,decodeCase}')();
+const {parse,solve,exportRows,header,encodeCase,decodeCase,compareCases,comparisonCsv}=Function(code+'\nreturn {parse,solve,exportRows,header,encodeCase,decodeCase,compareCases,comparisonCsv}')();
 const run=(min=10,...disabled)=>solve(parse(example),min,new Set(disabled));
 
 test('the offline example matches the downloadable file and hand totals',()=>{
@@ -123,4 +123,37 @@ test('unknown versions, stale names, injected results and malformed inputs fail 
     {minimumK:10.01},{inputs:'broken'},{inputs:example.replace('LP steam','<b>price</b>')},{cost:0}])
     assert.throws(()=>decodeCase(JSON.stringify({...good,...change})));
   for(const s of ['null','{}','x',' '.repeat(350001)])assert.throws(()=>decodeCase(s));
+});
+
+test('comparison matches reordered duties by name and reports like-for-like costs',()=>{
+  const base=run();
+  const [first,...rest]=example.replace('180,400,43','180,400,45').split('\n');
+  const current=solve(parse([first,...rest.reverse()].join('\n')),10);
+  const result=compareCases(base,current);
+  assert.equal(result.costDelta,500000);
+  assert.equal(result.servedDelta,0);
+  assert.equal(result.rows.reduce((n,x)=>n+x.afterCost,0),current.cost);
+  assert.equal(result.rows.reduce((n,x)=>n+x.beforeCost,0),base.cost);
+  assert.match(comparisonCsv(result,base,current,'synthetic','custom'),/Stripper,heat,142,150,250,250,250,0,10.750000,11.250000,0.500000/);
+});
+test('outage comparison leaves cost changes blank when coverage drops',()=>{
+  const base=run(),next=run(10.1,'LP steam');
+  const result=compareCases(base,next);
+  assert.equal(result.servedDelta,-4500);
+  assert.equal(result.costDelta,null);
+  const rows=comparisonCsv(result,base,next,'synthetic','synthetic').trim().split('\r\n');
+  assert.equal(rows.length,6);
+  assert.ok(rows.slice(1).every(row=>row.endsWith(',')));
+});
+test('equal totals with a different distribution are not equivalent delivery',()=>{
+  const lines=[header,'heat,A,10,20,100,','heat,B,10,20,100,','hot,Water,40,40,100,5'];
+  const base=solve(parse(lines.join('\n')),10);
+  const next=solve(parse([header,lines[2],lines[1],lines[3]].join('\n')),10);
+  assert.equal(compareCases(base,next).servedDelta,0);
+  assert.equal(compareCases(base,next).costDelta,null);
+});
+test('refuse changed loads, names, inlet temperatures and missing duties',()=>{
+  for(const text of [example.replace('450,','449,'),example.replace('Feed preheat','Feed'),
+    example.replace('35,85','36,85'),example.split('\n').filter(s=>!s.includes('Stripper')).join('\n')])
+    assert.equal(compareCases(run(),solve(parse(text),10)),null);
 });

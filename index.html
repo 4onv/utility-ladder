@@ -69,6 +69,9 @@ dialog::backdrop{background:#142f4099}
 dialog p{margin:12px 0}
 textarea{width:100%;white-space:pre;overflow:auto;font:14px/1.5 Consolas,monospace;padding:10px}
 input[type=file]{max-width:100%;margin:0 0 10px}
+#comparison [hidden]{display:none}
+.compareText{padding:0 20px 14px;overflow-wrap:anywhere}
+#deltas td{padding:8px}
 @media(max-width:740px){
  .pad{padding:12px}.summary{margin:16px 0}.setting{width:100%}
  #inspector{grid-template-columns:1fr}tr>:first-child{min-width:110px;max-width:114px;padding:7px}
@@ -95,6 +98,14 @@ input[type=file]{max-width:100%;margin:0 0 10px}
 <div aria-live="polite"><div id="source"></div><h1 id="headline"></h1><p id="cost"></p></div>
 <div class="setting"><label>Minimum approach <input type="number" id="minimum" min="0.1" max="500" step="0.1" value="10"> K</label>
 <small>Required at both exchanger ends</small><small id="invalid" class="warn" role="alert"></small></div></div>
+<section id="comparison">
+<div class="pad row"><div><h2>Compare scenarios</h2>
+<p class="hint">Pin the current result, then change a supply or open a saved scenario.</p></div>
+<div class="actions"><button id="pin">Pin current</button><button id="clear" hidden>Clear comparison</button>
+<a class="btn" id="deltaCsv" hidden download="comparison.csv">Export comparison ↓</a></div></div>
+<div id="comparisonResult" hidden><div class="compareText"><strong id="difference" role="status"></strong>
+<p id="conditions"></p></div><div class="scroll" tabindex="0" role="region" aria-label="Comparison by duty">
+<table id="deltas" aria-label="Pinned and current duty coverage"></table></div></div></section>
 <section><div class="pad row"><h2>Utility allocation</h2><p class="hint">Uncheck a supply to model an outage. Select a cell to inspect the match.</p></div>
 <div class="scroll" tabindex="0" role="region" aria-label="Allocation matrix, scroll for all utilities"><table id="matrix" aria-label="Duty allocations and temperature margins"></table></div>
 </section>
@@ -106,7 +117,7 @@ input[type=file]{max-width:100%;margin:0 0 10px}
 <p>The solver first maximizes served kW, then minimizes the hourly cost of that supply. When demand is unmet, the cost covers only delivered heat and cooling. Equal-cost assignments can differ. Unmet demand has no priority or penalty.</p>
 <p>This is a steady-state screen. It assumes linear or constant temperature profiles against heat transferred. It omits exchanger area, internal pinches in nonlinear profiles, network topology, losses and process heat recovery. Confirm feasibility independently before design or operation.</p>
 </details>
-<footer class="row"><span>Utility Ladder 0.2.0 · Runs locally in your browser</span><a href="https://github.com/4onv/utility-ladder">Source, examples and methods</a></footer></main>
+<footer class="row"><span>Utility Ladder 0.3.0 · Runs locally in your browser</span><a href="https://github.com/4onv/utility-ladder">Source, examples and methods</a></footer></main>
 <dialog id="editor" aria-labelledby="title"><div class="row"><h2 id="title">Edit duties and utilities</h2><button id="cancel">Cancel</button></div>
 <p>Paste a spreadsheet range or open a CSV. Use <b>heat</b> or <b>cool</b> for process duties. Use <b>hot</b> or <b>cold</b> for utilities, with supply and return temperatures, capacity and price. All temperatures are °C.</p>
 <input type="file" id="file" accept=".csv,.tsv,.txt" aria-label="Open data">
@@ -246,6 +257,31 @@ function decodeCase(text){
   if(chosen.includes(-1))throw Error('The selected pair is missing from the input table.');
   return {raw:saved.inputs,data,minimum,offline:new Set(saved.offline),chosen};
 }
+// Never infer a saving by comparing different loads or reduced service.
+function compareCases(base,current){
+  const byName=new Map(base.duties.map((d,i)=>[d.name,i]));
+  if(byName.size!==current.duties.length)return null;
+  const rows=[];
+  for(const [j,d] of current.duties.entries()){
+    const i=byName.get(d.name);
+    if(i===undefined||['kind','input','output','kw'].some(k=>base.duties[i][k]!==d[k]))return null;
+    const cost=(r,k)=>r.cells[k].reduce((n,c,t)=>n+c.flow*r.utilities[t].cost,0);
+    rows.push({d,before:d.kw-base.missing[i],after:d.kw-current.missing[j],
+      beforeCost:cost(base,i),afterCost:cost(current,j)});
+  }
+  return {rows,servedDelta:current.served-base.served,
+    costDelta:rows.every(x=>x.before===x.after)?current.cost-base.cost:null};
+}
+function comparisonCsv(comparison,base,current,baseSource,source){
+  const price=ticks=>(ticks/1e6).toFixed(6);
+  const lines=['pinned_source,current_source,pinned_min_K,current_min_K,duty,kind,in_C,out_C,demand_kW,pinned_served_kW,current_served_kW,change_kW,pinned_USD_h,current_USD_h,change_USD_h'];
+  for(const {d,before,after,beforeCost,afterCost} of comparison.rows){
+    lines.push([baseSource,source,base.minimum/10,current.minimum/10,d.name,d.kind,d.input/10,d.output/10,
+      d.kw/10,before/10,after/10,(after-before)/10,price(beforeCost),price(afterCost),
+      comparison.costDelta===null?'':price(afterCost-beforeCost)].join(','));
+  }
+  return lines.join('\r\n')+'\r\n';
+}
 function exportRows(r,source){
   const rows=['source,min_K,duty,kind,in_C,out_C,demand_kW,unmet_kW,utility,service,supply_C,return_C,capacity_kW,online,USD_MWh,hot_in_gap_K,hot_out_gap_K,slack_K,status,allocated_kW,USD_h'];
   r.duties.forEach((d,i)=>r.utilities.forEach((u,j)=>{
@@ -281,6 +317,43 @@ function inspect(i,j){
     '<span>'+fmt(c.a)+' K</span><small>End gaps</small><span>'+fmt(c.b)+' K</span>'+
     '<span class="cool">'+fmt(cold.output)+' °C</span><span class="cool">← Cold side</span><span class="cool">'+fmt(cold.input)+' °C</span>';
 }
+let pinned=null;
+function clearComparisonView(){
+  const link=$('deltaCsv');
+  if(link.href)URL.revokeObjectURL(link.href);
+  link.removeAttribute('href');
+  link.hidden=true;
+  $('comparisonResult').hidden=true;
+  $('deltas').replaceChildren();
+}
+function showComparison(current,source){
+  clearComparisonView();
+  $('pin').disabled=false;
+  $('pin').textContent=pinned?'Replace pinned':'Pin current';
+  $('clear').hidden=!pinned;
+  if(!pinned)return;
+  $('comparisonResult').hidden=false;
+  const base=pinned.report,change=compareCases(base,current);
+  const describe=(r,label)=>label+' · '+fmt(r.minimum)+' K · '+
+    (r.offline.size?'offline '+[...r.offline].join(', '):'all online')+
+    ' · '+fmt(r.served)+' kW served at '+money(r.cost)+'/h';
+  $('conditions').textContent='Pinned '+describe(base,pinned.source)+'. Current '+describe(current,source)+'.';
+  if(!change){
+    $('difference').textContent='Different duty definitions. Match names, services, temperatures and demands to compare.';
+    return;
+  }
+  const delta=change.costDelta;
+  const costText=delta===null?'Coverage changed by duty. Hourly costs are not directly comparable.':
+    'Hourly cost change '+(delta<0?'−':delta>0?'+':'')+money(Math.abs(delta))+'/h at equal coverage.';
+  $('difference').textContent='Change in served duty '+signed(change.servedDelta)+' kW. '+costText;
+  $('deltas').innerHTML='<thead><tr><th>Duty</th><th>Pinned kW</th><th>Current kW</th><th>Change kW</th><th>Pinned $/h</th><th>Current $/h</th></tr></thead><tbody>'+
+    change.rows.map(x=>'<tr><th scope="row">'+x.d.name+'</th><td>'+fmt(x.before)+'</td><td>'+fmt(x.after)+
+      '</td><td class="'+(x.after<x.before?'warn':'')+'">'+signed(x.after-x.before)+'</td><td>'+
+      money(x.beforeCost)+'</td><td>'+money(x.afterCost)+'</td></tr>').join('')+'</tbody>';
+  const link=$('deltaCsv');
+  link.href=URL.createObjectURL(new Blob([comparisonCsv(change,base,current,pinned.source,source)],{type:'text/csv'}));
+  link.hidden=false;
+}
 function render(){
   $('feedback').textContent='';
   const r=solve(data,$('minimum').value,offline);
@@ -288,6 +361,7 @@ function render(){
   $('invalid').textContent='';
   $('minimum').removeAttribute('aria-invalid');
   const source=raw.trim().replaceAll('\r','')===example?'synthetic':'custom';
+  showComparison(r,source);
   $('source').textContent=(source==='synthetic'?'Synthetic example':'Custom inputs')+(offline.size?' · '+offline.size+' offline':'');
   $('headline').textContent=r.short?fmt(r.short)+' kW unmet':'All '+fmt(r.served)+' kW covered';
   $('headline').classList.toggle('warn',!!r.short);
@@ -341,6 +415,8 @@ $('minimum').oninput=()=>{
     $('save').removeAttribute('href');$('save').setAttribute('aria-disabled','true');
     $('print').disabled=true;
     $('saveCase').disabled=true;
+    $('pin').disabled=true;
+    clearComparisonView();
     document.querySelectorAll('#matrix input,#outages button,#restore').forEach(x=>x.disabled=true);
   }
 };
@@ -363,6 +439,16 @@ $('apply').onclick=()=>{
     data=values;raw=$('raw').value;offline.clear();chosen=[0,0];
     $('minimum').value=report.minimum/10;render();$('editor').close();
   }catch(e){$('error').textContent=e.message}
+};
+$('pin').onclick=()=>{
+  // Each successful render creates a new report with its own offline set.
+  pinned={report,source:raw.trim().replaceAll('\r','')===example?'synthetic':'custom'};
+  render();
+};
+$('clear').onclick=()=>{
+  pinned=null;
+  if($('pin').disabled){$('clear').hidden=true;$('pin').textContent='Pin current'}
+  else render();
 };
 $('restore').onclick=()=>{offline.clear();render()};
 $('saveCase').onclick=()=>{
