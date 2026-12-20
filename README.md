@@ -24,6 +24,10 @@ Try disabling LP steam and raising the minimum approach to 10.1 K. Compared with
 
 Duty names, services, temperatures and demands must match. Row order can change. **Export comparison** exports both cases by duty, with changes measured as current minus pinned. Cost changes appear only when every duty receives the same kW in both cases. This prevents a lower bill caused by unmet demand from appearing as savings. Use the same price basis in both cases. Saved JSON files still contain only the current scenario.
 
+**Changed allocations** shows which utilities took over or lost load, even when the duty total stayed constant. In the combined outage above, look for LP steam marked offline and a chilled water match below the minimum. **Export allocation changes** downloads the changed pairs, signed kW differences and both eligibility statuses. Sum the changes for a duty to reconcile its coverage change. Positive changes mean more delivered heat or cooling.
+
+Matching uses exact duty name, utility name and service. A renamed supply appears as removed and added. A status of *eligible* means the pair meets the temperature and availability checks. Capacity, price or a different equal-cost solution can still change its allocation. Price-only changes without a flow change remain in the duty comparison.
+
 ## Save a scenario and reopen it offline
 
 Uncheck **LP steam**, set the minimum approach to **10.1 K**, and select **Product trim / Chilled water**. Choose **Save scenario**. Refresh or open another copy of the worksheet and choose **Open scenario** to load the JSON file. The example returns to 450 kW unmet and the selected cell shows a −0.1 K margin.

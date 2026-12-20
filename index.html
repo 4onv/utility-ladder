@@ -102,10 +102,14 @@ input[type=file]{max-width:100%;margin:0 0 10px}
 <div class="pad row"><div><h2>Compare scenarios</h2>
 <p class="hint">Pin the current result, then change a supply or open a saved scenario.</p></div>
 <div class="actions"><button id="pin">Pin current</button><button id="clear" hidden>Clear comparison</button>
+<a class="btn" id="flowCsv" hidden download="allocation-changes.csv">Export allocation changes ↓</a>
 <a class="btn" id="deltaCsv" hidden download="comparison.csv">Export comparison ↓</a></div></div>
 <div id="comparisonResult" hidden><div class="compareText"><strong id="difference" role="status"></strong>
 <p id="conditions"></p></div><div class="scroll" tabindex="0" role="region" aria-label="Comparison by duty">
-<table id="deltas" aria-label="Pinned and current duty coverage"></table></div></div></section>
+<table id="deltas" aria-label="Pinned and current duty coverage"></table></div>
+<div id="moves" hidden><p class="pad" id="moveLabel"></p>
+<div class="scroll" tabindex="0" role="region" aria-label="Changed utility allocations"><table id="flows"></table></div></div>
+</div></section>
 <section><div class="pad row"><h2>Utility allocation</h2><p class="hint">Uncheck a supply to model an outage. Select a cell to inspect the match.</p></div>
 <div class="scroll" tabindex="0" role="region" aria-label="Allocation matrix, scroll for all utilities"><table id="matrix" aria-label="Duty allocations and temperature margins"></table></div>
 </section>
@@ -117,7 +121,7 @@ input[type=file]{max-width:100%;margin:0 0 10px}
 <p>The solver first maximizes served kW, then minimizes the hourly cost of that supply. When demand is unmet, the cost covers only delivered heat and cooling. Equal-cost assignments can differ. Unmet demand has no priority or penalty.</p>
 <p>This is a steady-state screen. It assumes linear or constant temperature profiles against heat transferred. It omits exchanger area, internal pinches in nonlinear profiles, network topology, losses and process heat recovery. Confirm feasibility independently before design or operation.</p>
 </details>
-<footer class="row"><span>Utility Ladder 0.3.0 · Runs locally in your browser</span><a href="https://github.com/4onv/utility-ladder">Source, examples and methods</a></footer></main>
+<footer class="row"><span>Utility Ladder 0.4.0 · Runs locally in your browser</span><a href="https://github.com/4onv/utility-ladder">Source, examples and methods</a></footer></main>
 <dialog id="editor" aria-labelledby="title"><div class="row"><h2 id="title">Edit duties and utilities</h2><button id="cancel">Cancel</button></div>
 <p>Paste a spreadsheet range or open a CSV. Use <b>heat</b> or <b>cool</b> for process duties. Use <b>hot</b> or <b>cold</b> for utilities, with supply and return temperatures, capacity and price. All temperatures are °C.</p>
 <input type="file" id="file" accept=".csv,.tsv,.txt" aria-label="Open data">
@@ -272,6 +276,35 @@ function compareCases(base,current){
   return {rows,servedDelta:current.served-base.served,
     costDelta:rows.every(x=>x.before===x.after)?current.cost-base.cost:null};
 }
+// Compare individual allocations even when delivered duty is unchanged.
+// A utility changing service is a removal and addition, not a transfer.
+function flowChanges(base,current){
+  const map=r=>{
+    const entries=new Map();
+    r.duties.forEach((d,i)=>r.utilities.forEach((u,j)=>{
+      entries.set([d.name,u.kind,u.name].join('|'),{
+        duty:d.name,utility:u.name,service:u.kind,cell:r.cells[i][j]
+      });
+    }));
+    return entries;
+  };
+  const before=map(base),after=map(current),changes=[];
+  for(const key of new Set([...before.keys(),...after.keys()])){
+    const a=before.get(key),b=after.get(key);
+    const from=a?.cell.flow??0,to=b?.cell.flow??0;
+    if(from===to)continue;
+    const {duty,utility,service}=a??b;
+    changes.push({duty,utility,service,from,to,delta:to-from,
+      was:a?.cell.reason??'absent',now:b?.cell.reason??'absent'});
+  }
+  return changes;
+}
+function flowCsv(changes,baseSource,source){
+  const lines=['pinned_source,current_source,duty,utility,service,pinned_kW,current_kW,change_kW,pinned_status,current_status'];
+  for(const c of changes)lines.push([baseSource,source,c.duty,c.utility,c.service,
+    c.from/10,c.to/10,c.delta/10,c.was,c.now].join(','));
+  return lines.join('\r\n')+'\r\n';
+}
 function comparisonCsv(comparison,base,current,baseSource,source){
   const price=ticks=>(ticks/1e6).toFixed(6);
   const lines=['pinned_source,current_source,pinned_min_K,current_min_K,duty,kind,in_C,out_C,demand_kW,pinned_served_kW,current_served_kW,change_kW,pinned_USD_h,current_USD_h,change_USD_h'];
@@ -319,10 +352,13 @@ function inspect(i,j){
 }
 let pinned=null;
 function clearComparisonView(){
-  const link=$('deltaCsv');
-  if(link.href)URL.revokeObjectURL(link.href);
-  link.removeAttribute('href');
-  link.hidden=true;
+  for(const link of [$('deltaCsv'),$('flowCsv')]){
+    if(link.href)URL.revokeObjectURL(link.href);
+    link.removeAttribute('href');
+    link.hidden=true;
+  }
+  $('moves').hidden=true;
+  $('flows').replaceChildren();
   $('comparisonResult').hidden=true;
   $('deltas').replaceChildren();
 }
@@ -341,6 +377,16 @@ function showComparison(current,source){
   if(!change){
     $('difference').textContent='Different duty definitions. Match names, services, temperatures and demands to compare.';
     return;
+  }
+  const flows=flowChanges(base,current);
+  $('moves').hidden=false;
+  $('moveLabel').textContent=flows.length?'Changed allocations by utility. Status describes eligibility in each case.':'No utility allocation changed.';
+  if(flows.length){
+    $('flows').innerHTML='<thead><tr><th>Duty</th><th>Utility</th><th>Pinned kW</th><th>Current kW</th><th>Change kW</th><th>Pinned status</th><th>Current status</th></tr></thead><tbody>'+
+      flows.map(c=>'<tr><th scope="row">'+c.duty+'</th><td>'+c.utility+'</td><td>'+fmt(c.from)+'</td><td>'+fmt(c.to)+
+        '</td><td>'+signed(c.delta)+'</td><td>'+c.was+'</td><td>'+c.now+'</td></tr>').join('')+'</tbody>';
+    $('flowCsv').href=URL.createObjectURL(new Blob([flowCsv(flows,pinned.source,source)],{type:'text/csv'}));
+    $('flowCsv').hidden=false;
   }
   const delta=change.costDelta;
   const costText=delta===null?'Coverage changed by duty. Hourly costs are not directly comparable.':

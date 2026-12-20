@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 const read=f=>readFileSync(new URL(f,import.meta.url),'utf8').replaceAll('\r','').trim();
 const html=read('index.html'),example=read('synthetic.csv');
 const code=html.match(/<script id="engine">([\s\S]*?)<\/script>/)[1];
-const {parse,solve,exportRows,header,encodeCase,decodeCase,compareCases,comparisonCsv}=Function(code+'\nreturn {parse,solve,exportRows,header,encodeCase,decodeCase,compareCases,comparisonCsv}')();
+const {parse,solve,exportRows,header,encodeCase,decodeCase,compareCases,comparisonCsv,flowChanges,flowCsv}=Function(code+'\nreturn {parse,solve,exportRows,header,encodeCase,decodeCase,compareCases,comparisonCsv,flowChanges,flowCsv}')();
 const run=(min=10,...disabled)=>solve(parse(example),min,new Set(disabled));
 
 test('the offline example matches the downloadable file and hand totals',()=>{
@@ -151,6 +151,27 @@ test('equal totals with a different distribution are not equivalent delivery',()
   const next=solve(parse([header,lines[2],lines[1],lines[3]].join('\n')),10);
   assert.equal(compareCases(base,next).servedDelta,0);
   assert.equal(compareCases(base,next).costDelta,null);
+});
+test('flow changes show utility substitutions at unchanged delivery',()=>{
+  const calc=(a,b)=>solve(parse([header,'heat,Feed,10,20,100,',a,b].join('\n')),10);
+  const base=calc('hot,Water,50,40,100,1','hot,Steam,60,50,100,2');
+  const next=calc('hot,Steam,60,50,100,2','hot,Water,50,40,100,3');
+  assert.equal(compareCases(base,next).servedDelta,0);
+  assert.deepEqual(flowChanges(base,next).map(c=>[c.utility,c.delta,c.now]),
+    [['Water',-1000,'eligible'],['Steam',1000,'eligible']]);
+  assert.deepEqual(flowChanges(base,base),[]);
+  const replaced=calc('hot,Other,50,40,100,1','hot,Steam,60,50,100,2');
+  assert.deepEqual(flowChanges(base,replaced).map(c=>[c.was,c.now]),[['eligible','absent'],['absent','eligible']]);
+});
+test('each duty reconciles and CSV records both reasons for a combined outage',()=>{
+  const base=run(),next=run(10.1,'LP steam'),changes=flowChanges(base,next);
+  for(const row of compareCases(base,next).rows){
+    assert.equal(changes.filter(c=>c.duty===row.d.name).reduce((n,c)=>n+c.delta,0),row.after-row.before);
+  }
+  const csv=flowCsv(changes,'synthetic','custom');
+  assert.match(csv,/eligible,offline/);
+  assert.match(csv,/eligible,below minimum/);
+  assert.equal(csv.trim().split('\r\n').length,changes.length+1);
 });
 test('refuse changed loads, names, inlet temperatures and missing duties',()=>{
   for(const text of [example.replace('450,','449,'),example.replace('Feed preheat','Feed'),
